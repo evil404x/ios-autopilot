@@ -6,20 +6,14 @@ workflows:
     environment:
       xcode: latest
       vars:
-        # ئەگەر لە لۆگدا ناوی تر دەرکەوت، لێرە بیگۆڕە
-        BUNDLE_ID: "com.evil404x.iosautopilot"
-        EXPORT_METHOD: "development" # یان ad-hoc / app-store بەپێی پڕۆفایلەکەت
+        EXPORT_METHOD: "development"
     scripts:
       - name: Discover repo layout and Xcode targets
         script: |
           set -e
           pwd
           ls -la
-          ls -la scripts || true
-          echo "--- Workspaces ---"
-          find . -maxdepth 4 -name "*.xcworkspace" -not -path "*/.*"
-          echo "--- Projects ---"
-          find . -maxdepth 4 -name "*.xcodeproj" -not -path "*/.*"
+          find . -maxdepth 4 \( -name "*.xcworkspace" -o -name "*.xcodeproj" \) -not -path "*/.*"
 
       - name: Prepare Rust iOS target (if installed)
         script: |
@@ -38,7 +32,6 @@ workflows:
 
           if [ -n "$WORKSPACE" ]; then
             SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{flag=1; next} flag && NF{print $1; exit}')
-            echo "Using workspace: $WORKSPACE | scheme: $SCHEME"
             xcodebuild archive \
               -workspace "$WORKSPACE" \
               -scheme "$SCHEME" \
@@ -48,7 +41,6 @@ workflows:
               | tee /tmp/xcodebuild_logs/archive.log
           elif [ -n "$PROJECT" ]; then
             SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1; next} flag && NF{print $1; exit}')
-            echo "Using project: $PROJECT | scheme: $SCHEME"
             xcodebuild archive \
               -project "$PROJECT" \
               -scheme "$SCHEME" \
@@ -61,17 +53,15 @@ workflows:
             exit 1
           fi
 
-          cat <<EOF > /tmp/ExportOptions.plist
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>method</key>
-  <string>${EXPORT_METHOD}</string>
-  <key>signingStyle</key>
-  <string>automatic</string>
-</dict>
-EOF
+          python3 - <<'PY'
+          import os, plistlib
+          data = {
+              "method": os.environ.get("EXPORT_METHOD", "development"),
+              "signingStyle": "automatic",
+          }
+          with open("/tmp/ExportOptions.plist", "wb") as f:
+              plistlib.dump(data, f)
+          PY
 
           xcodebuild -exportArchive \
             -archivePath build/ios/App.xcarchive \
