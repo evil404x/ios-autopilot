@@ -6,23 +6,77 @@ workflows:
     environment:
       xcode: latest
       vars:
-        SCHEME: "YOUR_SCHEME"
+        # ئەگەر لە لۆگدا ناوی تر دەرکەوت، لێرە بیگۆڕە
+        BUNDLE_ID: "com.evil404x.iosautopilot"
+        EXPORT_METHOD: "development" # یان ad-hoc / app-store بەپێی پڕۆفایلەکەت
     scripts:
-      - name: Build and archive IPA
+      - name: Discover repo layout and Xcode targets
+        script: |
+          set -e
+          pwd
+          ls -la
+          ls -la scripts || true
+          echo "--- Workspaces ---"
+          find . -maxdepth 4 -name "*.xcworkspace" -not -path "*/.*"
+          echo "--- Projects ---"
+          find . -maxdepth 4 -name "*.xcodeproj" -not -path "*/.*"
+
+      - name: Prepare Rust iOS target (if installed)
+        script: |
+          set -e
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add aarch64-apple-ios || true
+          fi
+
+      - name: Archive and export IPA
         script: |
           set -e
           mkdir -p build/ios/ipa /tmp/xcodebuild_logs
-          xcodebuild archive \
-            -project "YOUR_PROJECT.xcodeproj" \
-            -scheme "$SCHEME" \
-            -archivePath build/ios/App.xcarchive \
-            -configuration Release \
-            CODE_SIGN_STYLE=Automatic \
-            | tee /tmp/xcodebuild_logs/archive.log
+
+          WORKSPACE=$(find . -maxdepth 4 -name "*.xcworkspace" -not -path "*/.*" | head -n 1 || true)
+          PROJECT=$(find . -maxdepth 4 -name "*.xcodeproj" -not -path "*/.*" | head -n 1 || true)
+
+          if [ -n "$WORKSPACE" ]; then
+            SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{flag=1; next} flag && NF{print $1; exit}')
+            echo "Using workspace: $WORKSPACE | scheme: $SCHEME"
+            xcodebuild archive \
+              -workspace "$WORKSPACE" \
+              -scheme "$SCHEME" \
+              -archivePath build/ios/App.xcarchive \
+              -configuration Release \
+              CODE_SIGN_STYLE=Automatic \
+              | tee /tmp/xcodebuild_logs/archive.log
+          elif [ -n "$PROJECT" ]; then
+            SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1; next} flag && NF{print $1; exit}')
+            echo "Using project: $PROJECT | scheme: $SCHEME"
+            xcodebuild archive \
+              -project "$PROJECT" \
+              -scheme "$SCHEME" \
+              -archivePath build/ios/App.xcarchive \
+              -configuration Release \
+              CODE_SIGN_STYLE=Automatic \
+              | tee /tmp/xcodebuild_logs/archive.log
+          else
+            echo "No .xcworkspace or .xcodeproj found."
+            exit 1
+          fi
+
+          cat <<EOF > /tmp/ExportOptions.plist
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>${EXPORT_METHOD}</string>
+  <key>signingStyle</key>
+  <string>automatic</string>
+</dict>
+EOF
+
           xcodebuild -exportArchive \
             -archivePath build/ios/App.xcarchive \
             -exportPath build/ios/ipa \
-            -exportOptionsPlist ExportOptions.plist \
+            -exportOptionsPlist /tmp/ExportOptions.plist \
             | tee /tmp/xcodebuild_logs/export.log
     artifacts:
       - build/ios/ipa/*.ipa
