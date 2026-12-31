@@ -1,15 +1,29 @@
 workflows:
-  ios-autopilot-build:
-    name: iOS Autopilot Build
+  ios-autopilot-ipa:
+    name: iOS Autopilot IPA
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
       xcode: latest
+      vars:
+        SCHEME: "YOUR_SCHEME"
     scripts:
-      - name: Inspect project structure
+      - name: Build and archive IPA
         script: |
-          pwd
-          ls -la
-          find . -maxdepth 3 \( -name "*.xcodeproj" -o -name "*.xcworkspace" -o -name "Package.swift" \)
+          set -e
+          mkdir -p build/ios/ipa /tmp/xcodebuild_logs
+          xcodebuild archive \
+            -project "YOUR_PROJECT.xcodeproj" \
+            -scheme "$SCHEME" \
+            -archivePath build/ios/App.xcarchive \
+            -configuration Release \
+            CODE_SIGN_STYLE=Automatic \
+            | tee /tmp/xcodebuild_logs/archive.log
+          xcodebuild -exportArchive \
+            -archivePath build/ios/App.xcarchive \
+            -exportPath build/ios/ipa \
+            -exportOptionsPlist ExportOptions.plist \
+            | tee /tmp/xcodebuild_logs/export.log
     artifacts:
+      - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
